@@ -11,7 +11,7 @@
   // ===== 導入時に置換する公開設定 =====
   var CONFIG = {
     // GAS Webアプリの公開URL（/exec）。/dev は使用しない。
-    GAS_DEPLOYMENT_URL: 'https://script.google.com/macros/s/AKfycbya6BlLfIQebrRkqEIVV9JFHueAHyNrGfUzni1wyxboqbgPZz4TvPqMmqLsxS2pt692Ug/exec',
+    GAS_DEPLOYMENT_URL: 'https://script.google.com/macros/s/AKfycbwz7t9e2gW1gLAJUG4OnEhWkiTHqKc68jQDLNI_-MoIc7NdNMLH7evOozfST-zUyxTfLg/exec',
     // 実機で確認した、GAS実行フレームの正確なオリジン（google.com 配下の全体許可はしない）。
     GAS_UI_ORIGIN: 'https://n-xxxxxxxxxxxx-0lu-script.googleusercontent.com',
     UI_PROTOCOL_VERSION: 1,
