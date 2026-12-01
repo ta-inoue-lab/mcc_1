@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<base target="_blank">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>チャット</title>
+<style>
+  :root { --theme: #213545; --on-theme: #ffffff; --text: #1f2937; --muted: #5b6573; --border: #cfd6dd; --bot-bg: #eef1f4; --err: #b42318; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: "Hiragino Sans", "Noto Sans JP", Meiryo, sans-serif; font-size: 15px; line-height: 1.6; color: var(--text); background: #fff; }
+  .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; outline: none; }
+  .hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 10px 16px; background: var(--theme); color: var(--on-theme); flex: none; }
+  .hdr h1 { margin: 0; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon-btn { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font-size: 22px; line-height: 1; cursor: pointer; border-radius: 8px; }
+  .icon-btn:focus-visible, button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+  .stage { flex: 1 1 auto; overflow-y: auto; padding: 12px 16px; -webkit-overflow-scrolling: touch; }
+  .msg { display: flex; margin: 0 0 10px; }
+  .msg .bubble { max-width: 85%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.bot .bubble { background: var(--bot-bg); border-bottom-left-radius: 4px; }
+  .msg.visitor { justify-content: flex-end; }
+  .msg.visitor .bubble { background: var(--theme); color: var(--on-theme); border-bottom-right-radius: 4px; }
+  .msg.visitor .bubble.empty { font-style: italic; opacity: .85; }
+  .notice p { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .status { padding: 24px 8px; text-align: center; color: var(--muted); white-space: pre-wrap; }
+  .foot { flex: none; border-top: 1px solid var(--border); padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #fff; }
+  .hidden { display: none !important; }
+  .btn { min-height: 44px; padding: 8px 16px; border: 1px solid var(--theme); border-radius: 22px; background: #fff; color: var(--theme); font: inherit; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+  .btn.primary { background: var(--theme); color: var(--on-theme); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .choices { display: flex; flex-direction: column; gap: 8px; }
+  .choices .btn { width: 100%; text-align: left; white-space: normal; }
+  .field { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border: 1px solid #7b8794; border-radius: 10px; background: #fff; color: var(--text); }
+  textarea.field { resize: none; min-height: 88px; }
+  .row { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+  .counter { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .field-error { margin-top: 6px; color: var(--err); font-weight: 600; font-size: 14px; }
+  .banner { margin-top: 8px; font-size: 14px; color: var(--text); padding: 8px 10px; border-radius: 8px; background: #fff4e5; border: 1px solid #f0c78a; }
+  .banner.err { background: #fdecea; border-color: #f2b8b5; color: var(--err); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  a { color: #1d4ed8; }
+</style>
+</head>
+<body>
+<script id="cfg" type="application/json"><?!= configJson ?></script>
+
+<div id="app" class="app" role="region" aria-label="チャット" tabindex="-1">
+  <header class="hdr">
+    <h1 id="title">チャット</h1>
+    <button type="button" id="closeBtn" class="icon-btn" aria-label="チャットを閉じる">&times;</button>
+  </header>
+
+  <main id="stage" class="stage">
+    <div id="statusView" class="status" role="status"></div>
+    <div id="noticeView" class="notice hidden">
+      <p id="noticeText"></p>
+      <p><a id="privacyLink" rel="noopener noreferrer" target="_blank">プライバシーポリシー（別タブで開きます）</a></p>
+    </div>
+    <div id="log" role="log" aria-live="polite" aria-relevant="additions" aria-label="会話"></div>
+  </main>
+
+  <footer id="foot" class="foot">
+    <div id="startArea" class="hidden"><button type="button" id="startBtn" class="btn primary"></button></div>
+    <div id="choices" class="choices hidden" role="group" aria-label="返信の選択肢"></div>
+    <form id="inputForm" class="hidden" novalidate>
+      <label for="textField" id="fieldLabel" class="sr">回答を入力</label>
+      <input id="textField" class="field" type="text" autocomplete="off">
+      <textarea id="areaField" class="field" rows="3" aria-labelledby="fieldLabel"></textarea>
+      <div id="fieldError" class="field-error" role="alert"></div>
+      <div class="row">
+        <button type="submit" id="sendBtn" class="btn primary">送信</button>
+        <button type="button" id="skipBtn" class="btn">スキップ</button>
+        <span id="counter" class="counter" aria-hidden="true"></span>
+      </div>
+    </form>
+    <div id="endArea" class="hidden"><button type="button" id="restartBtn" class="btn primary">最初から</button></div>
+    <div id="banner" class="banner hidden" role="status"></div>
+    <div id="retryArea" class="row hidden"><button type="button" id="retryBtn" class="btn">再送する</button></div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var cfg = JSON.parse(document.getElementById('cfg').textContent);
+  var PV = 1;
+  var HANDSHAKE_TIMEOUT_MS = 15000;
+  var RPC_TIMEOUT_MS = 30000;
+  var RESEND_MIN_WAIT_MS = 5000;
+
+  function $(id) { return document.getElementById(id); }
+
+  // ---- 文字列処理（サーバーの Flow.gs と同じ規則） ----
+  function normalizeText(v) {
+    if (v === null || v === undefined) { return ''; }
+    return String(v).replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  }
+  function cpLen(s) { return Array.from(String(s)).length; }
+  var CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+  function isValidEmail(email) {
+    if (typeof email !== 'string' || email.length === 0 || cpLen(email) > 254) { return false; }
+    if (/[\s\x00-\x1f\x7f]/.test(email)) { return false; }
+    var at = email.indexOf('@');
+    if (at <= 0 || at !== email.lastIndexOf('@')) { return false; }
+    var local = email.slice(0, at), domain = email.slice(at + 1);
+    if (local.length > 64 || domain.length > 253) { return false; }
+    if (domain.indexOf('.') === -1 || domain.charAt(0) === '.' || domain.charAt(domain.length - 1) === '.') { return false; }
+    return /^[^\s@]+$/.test(local) && /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(domain);
+  }
+  function uuid() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') { return window.crypto.randomUUID(); }
+    var b = new Uint8Array(16);
+    window.crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    var h = Array.prototype.map.call(b, function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('');
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+
+  // ---- テーマ ----
+  function lum(hex) {
+    var c = [1, 3, 5].map(function (i) {
+      var v = parseInt(hex.substr(i, 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function applyTheme(hex) {
+    if (!/^#[0-9A-Fa-f]{6}$/.test(hex)) { return; }
+    var l = lum(hex);
+    var contrastWhite = 1.05 / (l + 0.05);
+    var contrastBlack = (l + 0.05) / 0.05;
+    document.documentElement.style.setProperty('--theme', hex);
+    document.documentElement.style.setProperty('--on-theme', contrastWhite >= contrastBlack ? '#ffffff' : '#000000');
+  }
+
+  // ---- 状態（トークンはメモリー内のみ。DOM/Storage/URLには出さない） ----
+  var token = null;
+  var stateVersion = 0;
+  var conversationId = null;
+  var pagePath = '/';
+  var ready = false;
+  var pending = null;
+  var seen = {};
+  var interaction = null;
+  var finished = false;
+  var lockedOut = false;
+
+  var elStatus = $('statusView'), elNotice = $('noticeView'), elLog = $('log');
+  var elStartArea = $('startArea'), elChoices = $('choices'), elForm = $('inputForm');
+  var elText = $('textField'), elArea = $('areaField'), elErr = $('fieldError');
+  var elSend = $('sendBtn'), elSkip = $('skipBtn'), elCounter = $('counter');
+  var elEnd = $('endArea'), elBanner = $('banner'), elRetryArea = $('retryArea'), elRetry = $('retryBtn');
+  var elStage = $('stage');
+
+  function show(el, on) { el.classList.toggle('hidden', !on); }
+  function setBanner(text, isErr) {
+    elBanner.textContent = text || '';
+    elBanner.classList.toggle('err', !!isErr);
+    show(elBanner, !!text);
+  }
+
+  function postParent(msg) {
+    try {
+      window.top.postMessage(Object.assign({ channelId: cfg.channelId, protocolVersion: PV }, msg), cfg.parentOrigin);
+    } catch (e) { /* 親へ送れない場合は何もしない */ }
+  }
+
+  // ---- 描画 ----
+  function scrollBottom() { elStage.scrollTop = elStage.scrollHeight; }
+  function addMessage(m) {
+    if (!m || typeof m.eventId !== 'string' || seen[m.eventId]) { return; }
+    seen[m.eventId] = true;
+    var row = document.createElement('div');
+    row.className = 'msg ' + (m.role === 'visitor' ? 'visitor' : 'bot');
+    var b = document.createElement('div');
+    b.className = 'bubble';
+    var text = typeof m.text === 'string' ? m.text : '';
+    if (m.role === 'visitor' && text === '') {
+      b.classList.add('empty');
+      b.textContent = '（入力なし）';
+    } else {
+      b.textContent = text;
+    }
+    row.appendChild(b);
+    elLog.appendChild(row);
+    scrollBottom();
+  }
+
+  function hideAllControls() {
+    show(elStartArea, false); show(elChoices, false); show(elForm, false); show(elEnd, false);
+    show(elRetryArea, false);
+  }
+
+  function setBusy(busy) {
+    var btns = elChoices.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i++) { btns[i].disabled = busy; }
+    elSend.disabled = busy; elSkip.disabled = busy; elText.disabled = busy; elArea.disabled = busy;
+    $('startBtn').disabled = busy;
+    if (busy) { elForm.setAttribute('aria-busy', 'true'); } else { elForm.removeAttribute('aria-busy'); }
+  }
+
+  function renderInteraction(inter, status) {
+    interaction = inter;
+    hideAllControls();
+    elErr.textContent = '';
+    if (status !== 'ACTIVE' || !inter) {
+      finished = true;
+      show(elEnd, true);
+      $('restartBtn').focus();
+      return;
+    }
+    if (inter.type === 'choice') {
+      elChoices.textContent = '';
+      (inter.choices || []).forEach(function (c) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn'; b.textContent = c.label;
+        b.addEventListener('click', function () { onChoice(c.id); });
+        elChoices.appendChild(b);
+      });
+      show(elChoices, true);
+      var first = elChoices.querySelector('button');
+      if (first) { first.focus(); }
+    } else if (inter.type === 'input') {
+      var isArea = inter.inputType === 'textarea';
+      show(elArea, isArea); show(elText, !isArea);
+      var f = isArea ? elArea : elText;
+      elText.type = inter.inputType === 'email' ? 'email' : 'text';
+      elText.setAttribute('inputmode', inter.inputType === 'email' ? 'email' : 'text');
+      elText.setAttribute('autocomplete', inter.inputType === 'email' ? 'email' : 'off');
+      elText.value = ''; elArea.value = '';
+      f.setAttribute('aria-describedby', 'fieldError');
+      show(elSkip, !inter.required);
+      updateCounter();
+      show(elForm, true);
+      f.focus();
+    }
+  }
+
+  function currentField() { return interaction && interaction.inputType === 'textarea' ? elArea : elText; }
+  function updateCounter() {
+    if (!interaction || interaction.type !== 'input') { return; }
+    elCounter.textContent = cpLen(normalizeText(currentField().value)) + ' / ' + interaction.maxLength;
+  }
+  elText.addEventListener('input', updateCounter);
+  elArea.addEventListener('input', updateCounter);
+
+  // ---- 通信 ----
+  function startPending(kind, request) {
+    pending = { kind: kind, request: request, settled: false, timer: null, sentAt: 0 };
+    sendPending();
+  }
+
+  function sendPending() {
+    var p = pending;
+    if (!p) { return; }
+    p.sentAt = Date.now();
+    setBusy(true);
+    show(elRetryArea, false);
+    setBanner('処理中です…', false);
+    clearTimeout(p.timer);
+    p.timer = setTimeout(function () { onUnknown(p); }, RPC_TIMEOUT_MS);
+    var runner = google.script.run
+      .withSuccessHandler(function (res) { onResult(p, res); })
+      .withFailureHandler(function () { onUnknown(p); });
+    if (p.kind === 'start') { runner.startConversation(p.request); } else { runner.submitAnswer(p.request); }
+  }
+
+  function onUnknown(p) {
+    if (pending !== p || p.settled) { return; }
+    clearTimeout(p.timer);
+    // サーバー側で処理が取り消されたとは判断しない。同じIDで再送し、保存済みか確認する。
+    setBanner('結果を確認できません。通信状況を確認し、少し待ってから「再送する」を押してください。', true);
+    show(elRetryArea, true);
+    elRetry.disabled = true;
+    var wait = Math.max(0, RESEND_MIN_WAIT_MS - (Date.now() - p.sentAt));
+    setTimeout(function () { if (pending === p && !p.settled) { elRetry.disabled = false; } }, wait);
+  }
+
+  elRetry.addEventListener('click', function () { if (pending && !pending.settled) { sendPending(); } });
+
+  function onResult(p, res) {
+    if (pending !== p || p.settled) { return; }
+    p.settled = true;
+    clearTimeout(p.timer);
+    if (res && res.ok === true && res.data && typeof res.data === 'object') {
+      onSuccess(p, res.data);
+    } else {
+      onError(p, res && res.error ? res.error : null);
+    }
+  }
+
+  function onSuccess(p, data) {
+    var valid = typeof data.conversationId === 'string' && Number.isInteger(data.stateVersion) && Array.isArray(data.messages);
+    if (!valid) { onError(p, { code: 'INTERNAL_ERROR', message: '一時的なエラーが発生しました。', retryable: false }); return; }
+    if (p.kind === 'start') {
+      if (typeof data.sessionToken !== 'string') { onError(p, { code: 'INTERNAL_ERROR', message: '一時的なエラーが発生しました。', retryable: false }); return; }
+      token = data.sessionToken;
+      show(elNotice, false);
+      show(elStatus, false);
+    }
+    conversationId = data.conversationId;
+    stateVersion = data.stateVersion;
+    pending = null;
+    setBanner('', false);
+    data.messages.forEach(addMessage);
+    setBusy(false);
+    renderInteraction(data.interaction || null, data.status);
+  }
+
+  var FATAL = { UNAUTHORIZED: 1, SESSION_EXPIRED: 1, STATE_CONFLICT: 1, REQUEST_CONFLICT: 1, MAINTENANCE: 1, FLOW_LIMIT: 1, EMBED_NOT_ALLOWED: 1 };
+
+  function onError(p, err) {
+    var code = err && typeof err.code === 'string' ? err.code : 'INTERNAL_ERROR';
+    var msg = err && typeof err.message === 'string' && err.message ? err.message : '一時的なエラーが発生しました。';
+    setBusy(false);
+    if (code === 'VALIDATION_ERROR') {
+      pending = null; setBanner('', false);
+      elErr.textContent = '入力エラー: ' + msg;
+      var f = currentField(); f.focus();
+      return;
+    }
+    if (code === 'BAD_REQUEST') {
+      pending = null;
+      setBanner(msg, true);
+      return;
+    }
+    if (FATAL[code]) {
+      pending = null; token = null; interaction = null;
+      hideAllControls();
+      setBanner(msg, true);
+      if (code !== 'EMBED_NOT_ALLOWED') { show(elEnd, true); }
+      return;
+    }
+    // RATE_LIMITED / BUSY / INTERNAL_ERROR: 同じIDで再送可能
+    if (err && err.retryable === false) {
+      pending = null; hideAllControls(); setBanner(msg, true); show(elEnd, true); return;
+    }
+    p.settled = false;
+    setBusy(true);
+    setBanner(msg, true);
+    show(elRetryArea, true);
+    elRetry.disabled = true;
+    var wait = Math.max(typeof err.retryAfterMs === 'number' ? err.retryAfterMs : 1000, code === 'INTERNAL_ERROR' ? RESEND_MIN_WAIT_MS : 0);
+    setTimeout(function () { if (pending === p) { elRetry.disabled = false; } }, Math.min(wait, 60000));
+  }
+
+  // ---- 操作 ----
+  function submit(answer) {
+    if (!token || pending || lockedOut) { return; }
+    startPending('submit', {
+      protocolVersion: PV, sessionToken: token, requestId: uuid(),
+      expectedStateVersion: stateVersion, answer: answer
+    });
+  }
+  function onChoice(id) { if (!pending) { submit({ kind: 'choice', choiceId: String(id) }); } }
+
+  function validateInput(text) {
+    if (text === '' && interaction.required) { return 'この項目は入力が必要です。'; }
+    if (CONTROL_RE.test(text)) { return '使用できない文字が含まれています。'; }
+    if (cpLen(text) > interaction.maxLength) { return interaction.maxLength + '文字以内で入力してください。'; }
+    if (text !== '' && interaction.inputType === 'email' && !isValidEmail(text)) { return 'メールアドレスの形式が正しくありません。'; }
+    return '';
+  }
+
+  elForm.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (pending || !interaction || interaction.type !== 'input') { return; }
+    var text = normalizeText(currentField().value);
+    var problem = validateInput(text);
+    if (problem) { elErr.textContent = '入力エラー: ' + problem; currentField().focus(); return; }
+    elErr.textContent = '';
+    submit(text === '' ? { kind: 'input', skip: true } : { kind: 'input', text: text });
+  });
+  elSkip.addEventListener('click', function () {
+    if (pending || !interaction || interaction.required) { return; }
+    elErr.textContent = '';
+    submit({ kind: 'input', skip: true });
+  });
+
+  function showNotice() {
+    token = null; conversationId = null; stateVersion = 0; pending = null; seen = {};
+    interaction = null; finished = false;
+    elLog.textContent = '';
+    setBanner('', false);
+    hideAllControls();
+    show(elStatus, false);
+    show(elNotice, true);
+    show(elStartArea, true);
+    setBusy(false);
+    $('startBtn').focus();
+  }
+
+  $('startBtn').addEventListener('click', function () {
+    if (!ready || pending || cfg.maintenance) { return; }
+    startPending('start', {
+      protocolVersion: PV, requestId: uuid(), siteOrigin: cfg.parentOrigin,
+      pagePath: pagePath, noticeAccepted: true
+    });
+  });
+  $('restartBtn').addEventListener('click', function () { if (ready && !cfg.maintenance) { showNotice(); } });
+  $('closeBtn').addEventListener('click', function () { postParent({ type: 'CLOSE_REQUEST' }); });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape') { ev.preventDefault(); postParent({ type: 'CLOSE_REQUEST' }); }
+  });
+
+  // ---- 親ページとの埋め込み確認（10.2） ----
+  var readyTimer = null, handshakeTimer = null;
+
+  function sendReady() {
+    postParent({ type: 'WIDGET_READY', themeColor: cfg.themeColor });
+  }
+
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== window.top || ev.origin !== cfg.parentOrigin) { return; }
+    var d = ev.data;
+    if (!d || typeof d !== 'object' || d.channelId !== cfg.channelId) { return; }
+    if (d.type === 'INIT') {
+      if (d.protocolVersion !== PV) { return; }
+      if (ready) { return; }
+      ready = true;
+      clearInterval(readyTimer); clearTimeout(handshakeTimer);
+      pagePath = typeof d.pagePath === 'string' && d.pagePath.charAt(0) === '/' ? d.pagePath.slice(0, 512) : '/';
+      if (cfg.maintenance) {
+        elStatus.textContent = cfg.maintenanceMessage;
+        show(elStatus, true);
+      } else {
+        showNotice();
+      }
+    } else if (d.type === 'FOCUS') {
+      var target = !elStartArea.classList.contains('hidden') ? $('startBtn') : $('app');
+      (target || $('app')).focus();
+    }
+  });
+
+  // ---- 初期化 ----
+  $('title').textContent = cfg.title;
+  document.title = cfg.title;
+  applyTheme(cfg.themeColor);
+  $('noticeText').textContent = cfg.privacyNotice;
+  $('startBtn').textContent = cfg.startButtonLabel;
+  if (typeof cfg.privacyUrl === 'string' && /^https:\/\//i.test(cfg.privacyUrl)) {
+    $('privacyLink').href = cfg.privacyUrl;
+  } else {
+    show($('privacyLink').parentNode, false);
+  }
+  elStatus.textContent = '接続中です…';
+  show(elStatus, true);
+
+  if (cfg.protocolVersion !== PV) {
+    elStatus.textContent = 'バージョンが一致しないため利用できません。';
+  } else {
+    sendReady();
+    readyTimer = setInterval(sendReady, 1000);
+    handshakeTimer = setTimeout(function () {
+      clearInterval(readyTimer);
+      if (!ready) {
+        lockedOut = true;
+        elStatus.textContent = '接続できませんでした。ページを再読み込みするか、時間をおいて再度お試しください。';
+      }
+    }, HANDSHAKE_TIMEOUT_MS);
+  }
+})();
+</script>
+</body>
+</html>
